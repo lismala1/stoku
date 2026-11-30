@@ -1,12 +1,20 @@
-// Inventory – v1: keeps all products and changes their stock (owner: Eris)
+// Inventory – Observer pattern: the "subject" (owner: Eris)
 //
-// Known design risk (Risk 1, fixed later with Observer):
-// the low-stock check is copied into every method that changes stock,
-// and Inventory talks to the view directly to show the warning.
+// Keeps all products and changes their stock. After any change it notifies
+// every subscribed StockObserver. It does not know what the observers do and
+// has no reference to the view, which fixes Risk 1.
 export class Inventory {
-  constructor(view) {
-    this.view = view;
+  constructor() {
     this.products = new Map();
+    this.observers = [];
+  }
+
+  subscribe(observer) {
+    this.observers.push(observer);
+  }
+
+  unsubscribe(observer) {
+    this.observers = this.observers.filter((o) => o !== observer);
   }
 
   addProduct(product) {
@@ -14,12 +22,7 @@ export class Inventory {
       throw new Error(`Product ${product.sku} already exists`);
     }
     this.products.set(product.sku, product);
-
-    if (product.quantity < product.minLevel) {
-      this.view.showWarning(
-        `Low stock: ${product.name} (${product.quantity} left, min ${product.minLevel})`
-      );
-    }
+    this.#notify(product);
   }
 
   getProduct(sku) {
@@ -40,12 +43,7 @@ export class Inventory {
     }
     const product = this.getProduct(sku);
     product.quantity += qty;
-
-    if (product.quantity < product.minLevel) {
-      this.view.showWarning(
-        `Low stock: ${product.name} (${product.quantity} left, min ${product.minLevel})`
-      );
-    }
+    this.#notify(product);
   }
 
   removeStock(sku, qty) {
@@ -57,11 +55,12 @@ export class Inventory {
       throw new Error(`Only ${product.quantity} × ${sku} in stock`);
     }
     product.quantity -= qty;
+    this.#notify(product);
+  }
 
-    if (product.quantity < product.minLevel) {
-      this.view.showWarning(
-        `Low stock: ${product.name} (${product.quantity} left, min ${product.minLevel})`
-      );
+  #notify(product) {
+    for (const observer of this.observers) {
+      observer.onStockChanged(product);
     }
   }
 }
