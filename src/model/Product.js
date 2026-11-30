@@ -1,6 +1,9 @@
-// Product – one kind of item kept in the warehouse (owner: Jetik)
-export class Product {
+// Product – Composite pattern: the "leaf" (owner: Jetik)
+import { StockItem } from "./StockItem.js";
+
+export class Product extends StockItem {
   constructor(sku, name, quantity, minLevel, unitPrice) {
+    super();
     if (!sku || !name) {
       throw new Error("A product needs a SKU and a name");
     }
@@ -20,5 +23,11 @@ export class Product {
 
   getValue() {
     return this.quantity * this.unitPrice;
+  }
+
+  // The one place that defines "low stock". LowStockAlert asks this instead of
+  // repeating the comparison.
+  isLowStock() {
+    return this.quantity < this.minLevel;
   }
 }

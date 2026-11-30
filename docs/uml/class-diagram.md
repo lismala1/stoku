@@ -1,10 +1,9 @@
-# Stoku – class diagram (draft, planned design)
+# Stoku – class diagram (final, matches the code)
 
-Owner: Jetik Gjonbalaj · SWEN-383 Part 1
+Owner: Jetik Gjonbalaj · SWEN-383 Part 2
 
-This is the **planned** design we refactor towards during the semester. Version 1 of the code is
-deliberately simpler (see `docs/risks.md`): it has no `StockObserver`, no commands and a `Box` that
-cannot nest. The three patterns are marked in the notes below the diagram.
+This is the design **as it is in the code after the three refactors** (`src/`). The Part 1 draft
+is in the history of this file; the v1 code before the refactors is in `class-diagram-v1.md`.
 
 ```mermaid
 classDiagram
@@ -14,27 +13,34 @@ classDiagram
     -inventory: Inventory
     -history: MovementHistory
     -view: InventoryView
+    -containers: Map~string, Container~
     +addProduct(sku, name, qty, minLevel, unitPrice)
     +receiveDelivery(sku, qty)
     +shipOrder(sku, qty)
-    +packIntoContainer(label, item)
+    +packIntoContainer(label, itemKey)
     +undoLast()
+    +refresh()
+    -findItem(key) StockItem
   }
 
   class InventoryView {
+    +bind(controller)
     +render(products, containers, history)
-    +showWarning(product)
-    +showMessage(text)
+    +showWarning(p: Product)
+    +showMessage(text, isError)
+    +clearMessages()
   }
 
   class Inventory {
     -products: Map~string, Product~
     -observers: List~StockObserver~
+    +subscribe(o: StockObserver)
+    +unsubscribe(o: StockObserver)
     +addProduct(p: Product)
     +getProduct(sku) Product
+    +getProducts() List~Product~
     +addStock(sku, qty)
     +removeStock(sku, qty)
-    +subscribe(o: StockObserver)
     -notify(p: Product)
   }
 
@@ -102,6 +108,8 @@ classDiagram
     -children: List~StockItem~
     +add(i: StockItem)
     +remove(i: StockItem)
+    +getChildren() List~StockItem~
+    +contains(i: StockItem) boolean
     +getQuantity() number
     +getValue() number
   }
@@ -109,6 +117,9 @@ classDiagram
   StokuController --> Inventory
   StokuController --> MovementHistory
   StokuController --> InventoryView
+  StokuController o-- "0..*" Container
+  StokuController ..> ReceiveDeliveryCommand : creates
+  StokuController ..> ShipOrderCommand : creates
 
   MovementHistory o-- "0..*" StockCommand
   StockCommand <|.. ReceiveDeliveryCommand
@@ -128,21 +139,33 @@ classDiagram
 
 ## Patterns in the diagram
 
-| Pattern | Classes | Why |
+| Pattern | Roles | Classes |
 | --- | --- | --- |
-| **Composite** | `StockItem` (component), `Product` (leaf), `Container` (composite) | A box holds products, a pallet holds boxes. `getQuantity()` and `getValue()` work the same on one product or a whole pallet, so the rest of the app never asks "is this a box or a product?". |
-| **Observer** | `Inventory` (subject), `StockObserver`, `LowStockAlert` | `Inventory` tells every subscribed observer when stock changes. The low-stock check lives in one place, and a new alert (e.g. email) is one new class with no change to `Inventory`. Fixes Risk 1. |
-| **Command** | `StockCommand`, `ReceiveDeliveryCommand`, `ShipOrderCommand`, `MovementHistory` | Every stock movement is an object that can `execute()` and `undo()` itself. `MovementHistory` keeps them on a stack, which gives both the history list and undo. Fixes Risk 2. |
-| **GRASP Controller** | `StokuController` | Receives every UI event and delegates, so the view has no business logic. Same idea as `TodoController` in the labs. |
+| **Composite** | component / leaf / composite | `StockItem` / `Product` / `Container` |
+| **Observer** | subject / observer / concrete observer | `Inventory` / `StockObserver` / `LowStockAlert` |
+| **Command** | command / concrete commands / invoker / receiver / client | `StockCommand` / `ReceiveDeliveryCommand`, `ShipOrderCommand` / `MovementHistory` / `Inventory` / `StokuController` |
+| **GRASP Controller** | controller | `StokuController` |
+
+## What changed since the Part 1 draft
+
+- `packIntoContainer(label, item)` became `packIntoContainer(label, itemKey)`. The view only has
+  text from a form, so the controller looks the item up itself with `findItem(key)`, which checks
+  container labels first and then product SKUs.
+- `StokuController` now owns the containers (`o-- Container`) and has a `«creates»` dependency on
+  the two commands. Both were missing in the draft.
+- `Container` gained `getChildren()` (the view lists what is inside) and `contains()` (stops a
+  pallet being packed into a box that is already on it).
+- `Inventory` gained `getProducts()` and `unsubscribe()`. `notify()` is private (`#notify`).
+- `InventoryView` gained `bind(controller)` and `clearMessages()`; `showMessage` takes `isError`.
 
 ## Relationship choices
 
-- **`Inventory *-- Product` is composition.** A product record only exists inside the inventory; if
-  the inventory is removed, its products go with it.
-- **`Container o-- StockItem` is aggregation.** A product can be taken out of a box and still exist,
-  and a box can be taken off a pallet. The parts live on without the container.
-- **`MovementHistory o-- StockCommand` is aggregation.** The history holds commands but does not
+- **`Inventory *-- Product` is composition.** A product record only exists inside the inventory.
+- **`Container o-- StockItem` is aggregation.** A product or box can be taken out of a container
+  and still exists. The container holds the **same** `Product` objects as the inventory, so
+  shipping stock changes what a pallet shows with no extra code.
+- **`MovementHistory o-- StockCommand` is aggregation.** The history stores commands but does not
   create them; the controller creates them and hands them over.
-- **Interfaces in JavaScript.** JavaScript has no `interface` keyword, so `StockItem`,
-  `StockObserver` and `StockCommand` are base classes whose methods throw `"not implemented"`. The
-  UML still shows them as interfaces because that is their design role.
+- **Interfaces in JavaScript.** `StockItem`, `StockObserver` and `StockCommand` are base classes
+  whose methods throw `"not implemented"`. The UML shows them as interfaces because that is their
+  design role.
