@@ -1,17 +1,19 @@
-// StokuController – v1 (owner: Lis)
+// StokuController – GRASP Controller (owner: Lis)
 //
-// Receives every user action from the view and delegates it.
-// Known design risk (Risk 2): a movement changes the stock and then writes a
-// line of text to the log in two separate steps, so it cannot be undone.
+// Receives every user action from the view and delegates it. It does not
+// change stock itself: deliveries and orders become command objects that are
+// run through MovementHistory, so every movement can be undone.
 import { Product } from "./model/Product.js";
-import { Box } from "./model/Box.js";
+import { Container } from "./model/Container.js";
+import { ReceiveDeliveryCommand } from "./commands/ReceiveDeliveryCommand.js";
+import { ShipOrderCommand } from "./commands/ShipOrderCommand.js";
 
 export class StokuController {
-  constructor(inventory, log, view) {
+  constructor(inventory, history, view) {
     this.inventory = inventory;
-    this.log = log;
+    this.history = history;
     this.view = view;
-    this.boxes = new Map(); // label -> Box
+    this.containers = new Map(); // label -> Container
     this.view.bind(this);
   }
 
@@ -21,41 +23,55 @@ export class StokuController {
   }
 
   receiveDelivery(sku, qty) {
-    this.inventory.addStock(sku, qty);
-    this.log.record(`Received ${qty} × ${sku}`);
+    this.history.run(new ReceiveDeliveryCommand(this.inventory, sku, qty));
     this.refresh();
   }
 
   shipOrder(sku, qty) {
-    this.inventory.removeStock(sku, qty);
-    this.log.record(`Shipped ${qty} × ${sku}`);
+    this.history.run(new ShipOrderCommand(this.inventory, sku, qty));
     this.refresh();
   }
 
-  // v1 can only put a product into a box. A box cannot go onto a pallet.
-  packIntoBox(label, sku) {
-    const product = this.inventory.getProduct(sku);
+  // itemKey is a product SKU or the label of an existing box/pallet.
+  // The same call packs a product into a box and a box onto a pallet,
+  // because both are StockItems (Composite).
+  packIntoContainer(label, itemKey) {
+    const item = this.#findItem(itemKey);
 
-    for (const box of this.boxes.values()) {
-      if (box.products.includes(product)) {
-        throw new Error(`${sku} is already packed in ${box.label}`);
+    for (const container of this.containers.values()) {
+      if (container.getChildren().includes(item)) {
+        throw new Error(`${itemKey} is already packed in ${container.label}`);
       }
     }
 
-    let box = this.boxes.get(label);
-    if (!box) {
-      box = new Box(label);
-      this.boxes.set(label, box);
+    let target = this.containers.get(label);
+    const isNew = !target;
+    if (isNew) {
+      target = new Container(label);
     }
-    box.addProduct(product);
+    target.add(item); // throws before anything is saved if the packing is not allowed
+    if (isNew) {
+      this.containers.set(label, target);
+    }
+    this.refresh();
+  }
+
+  undoLast() {
+    if (!this.history.undoLast()) {
+      this.view.showMessage("Nothing to undo");
+    }
     this.refresh();
   }
 
   refresh() {
     this.view.render(
       this.inventory.getProducts(),
-      [...this.boxes.values()],
-      this.log.getEntries()
+      [...this.containers.values()],
+      this.history.getEntries()
     );
+  }
+
+  #findItem(key) {
+    return this.containers.get(key) ?? this.inventory.getProduct(key);
   }
 }

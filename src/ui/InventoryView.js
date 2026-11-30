@@ -27,8 +27,8 @@ const TEMPLATE = `
 
     <form id="pack-form">
       <h2>Pack</h2>
-      <input name="item" placeholder="SKU" list="item-keys" required />
-      <input name="label" placeholder="into box" required />
+      <input name="item" placeholder="SKU or box label" list="item-keys" required />
+      <input name="label" placeholder="into box / pallet" required />
       <button type="submit">Pack</button>
     </form>
   </section>
@@ -44,7 +44,7 @@ const TEMPLATE = `
   </section>
 
   <section>
-    <h2>Boxes</h2>
+    <h2>Boxes and pallets</h2>
     <table id="containers">
       <thead><tr><th>Label</th><th>Contains</th><th>Units</th><th>Value</th></tr></thead>
       <tbody></tbody>
@@ -53,6 +53,7 @@ const TEMPLATE = `
 
   <section>
     <h2>Movement history</h2>
+    <button id="undo-btn" type="button">Undo last movement</button>
     <ol id="history"></ol>
   </section>
 `;
@@ -117,40 +118,44 @@ export class InventoryView {
       event.preventDefault();
       const label = packForm.elements.label.value.trim();
       const itemKey = packForm.elements.item.value.trim();
-      this.#handle(() => controller.packIntoBox(label, itemKey));
+      this.#handle(() => controller.packIntoContainer(label, itemKey));
     });
+
+    this.root
+      .querySelector("#undo-btn")
+      .addEventListener("click", () => this.#handle(() => controller.undoLast()));
   }
 
-  render(products, boxes, logEntries) {
+  render(products, containers, history) {
     this.productRows.replaceChildren(
       ...products.map((p) =>
         row(
           [p.sku, p.name, p.getQuantity(), p.minLevel, money(p.unitPrice), money(p.getValue())],
-          p.quantity < p.minLevel ? "low" : ""
+          p.isLowStock() ? "low" : ""
         )
       )
     );
 
     this.containerRows.replaceChildren(
-      ...boxes.map((box) =>
+      ...containers.map((c) =>
         row([
-          box.label,
-          box.products.map((p) => p.sku).join(", ") || "(empty)",
-          box.getQuantity(),
-          money(box.getValue()),
+          c.label,
+          c.getChildren().map((child) => child.label ?? child.sku).join(", ") || "(empty)",
+          c.getQuantity(),
+          money(c.getValue()),
         ])
       )
     );
 
     this.historyList.replaceChildren(
-      ...logEntries.map((text) => {
+      ...history.map((text) => {
         const li = document.createElement("li");
         li.textContent = text;
         return li;
       })
     );
 
-    const keys = products.map((p) => p.sku);
+    const keys = [...products.map((p) => p.sku), ...containers.map((c) => c.label)];
     this.itemKeys.replaceChildren(
       ...keys.map((key) => {
         const option = document.createElement("option");
@@ -160,8 +165,11 @@ export class InventoryView {
     );
   }
 
-  showWarning(text) {
-    this.#addMessage(text, "warning");
+  showWarning(product) {
+    this.#addMessage(
+      `Low stock: ${product.name} (${product.getQuantity()} left, min ${product.minLevel})`,
+      "warning"
+    );
   }
 
   showMessage(text, isError = false) {

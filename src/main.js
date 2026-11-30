@@ -1,13 +1,17 @@
 // main.js – builds the objects and wires them together (owner: Lis)
 import { InventoryView } from "./ui/InventoryView.js";
 import { Inventory } from "./inventory/Inventory.js";
-import { MovementLog } from "./history/MovementLog.js";
+import { LowStockAlert } from "./alerts/LowStockAlert.js";
+import { MovementHistory } from "./commands/MovementHistory.js";
 import { StokuController } from "./StokuController.js";
 
 const view = new InventoryView(document.getElementById("app"));
-const inventory = new Inventory(view); // v1: the inventory talks to the view directly
-const log = new MovementLog();
-const controller = new StokuController(inventory, log, view);
+
+const inventory = new Inventory();
+inventory.subscribe(new LowStockAlert(view)); // the only place alerts are connected
+
+const history = new MovementHistory();
+const controller = new StokuController(inventory, history, view);
 
 // Sample data so the app is not empty on first load
 controller.addProduct("TAPE-01", "Packing tape", 12, 10, 2.5);
