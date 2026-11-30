@@ -1,6 +1,6 @@
 # Sequence diagram – pack products into a box and the box onto a pallet
 
-Owner: Lis Mala · SWEN-383 Part 1
+Owner: Lis Mala · SWEN-383 Part 1, refined in Part 2 to match the code
 
 **Scenario.** Staff pack `TAPE-01` (12 in stock) and `LABEL-02` (20 in stock) into a box called
 `Box-01`, then put the box on a pallet called `Pallet-A`. The pallet shows 32 units in total.
@@ -15,24 +15,33 @@ sequenceDiagram
   actor Staff
   participant View as :InventoryView
   participant Ctrl as :StokuController
+  participant Inv as :Inventory
   participant Bx as box:Container
   participant Pallet as pallet:Container
   participant P1 as tape:Product
   participant P2 as label:Product
 
-  Staff->>View: pack TAPE-01 into "Box-01"
-  View->>Ctrl: packIntoContainer("Box-01", tape)
+  Staff->>View: pack "TAPE-01" into "Box-01"
+  View->>Ctrl: packIntoContainer("Box-01", "TAPE-01")
+  Ctrl->>Ctrl: findItem("TAPE-01")
+  Ctrl->>Inv: getProduct("TAPE-01")
+  Inv-->>Ctrl: tape
   Ctrl->>Bx: new Container("Box-01")
   Ctrl->>Bx: add(tape)
 
-  Staff->>View: pack LABEL-02 into "Box-01"
-  View->>Ctrl: packIntoContainer("Box-01", label)
+  Staff->>View: pack "LABEL-02" into "Box-01"
+  View->>Ctrl: packIntoContainer("Box-01", "LABEL-02")
+  Ctrl->>Inv: getProduct("LABEL-02")
+  Inv-->>Ctrl: label
   Ctrl->>Bx: add(label)
 
-  Staff->>View: put Box-01 on "Pallet-A"
-  View->>Ctrl: packIntoContainer("Pallet-A", box)
+  Staff->>View: pack "Box-01" onto "Pallet-A"
+  View->>Ctrl: packIntoContainer("Pallet-A", "Box-01")
+  Ctrl->>Ctrl: findItem("Box-01") finds the box among the containers
   Ctrl->>Pallet: new Container("Pallet-A")
   Ctrl->>Pallet: add(box)
+  Pallet->>Bx: contains(pallet)?
+  Bx-->>Pallet: false, so packing is allowed
 
   Ctrl->>View: render(products, containers, history)
   View->>Pallet: getQuantity()
@@ -48,12 +57,15 @@ sequenceDiagram
 
 ## What to notice
 
-- **One method for every kind of packing.** `packIntoContainer(label, item)` takes any `StockItem`,
-  so packing a product into a box and a box onto a pallet is the same call. A new `Container` is only
-  created the first time a label is used.
+- **One method for every kind of packing.** `packIntoContainer(label, itemKey)` accepts a product
+  SKU or a container label, so packing a product into a box and a box onto a pallet is the same
+  call. A new `Container` is only created the first time a label is used.
 - **The view never asks what is inside.** It calls `getQuantity()` on the pallet exactly as it would
   on one product. The pallet asks its children, the box asks its children, and the total comes back
   up. That is the point of Composite.
+- **No loops.** `add()` refuses to put a container inside something that is already inside it
+  (`contains()`), so packing `Pallet-A` into `Box-01` now gives an error instead of an endless count.
 - **Stock and packing stay in sync.** The box holds the same `Product` objects as the inventory, so
-  shipping 5 × TAPE-01 later would make the pallet show 27 without any extra code.
-- **In v1 none of this works.** `Box` can only hold products and cannot go on a pallet.
+  shipping 5 × TAPE-01 later makes the pallet show 27 without any extra code.
+- **Part 2 change.** The Part 1 draft passed the item object from the view. The view only has the
+  text the user typed, so it now passes a key and the controller looks the item up.
